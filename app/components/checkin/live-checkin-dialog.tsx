@@ -17,6 +17,7 @@ import {
 import { ScannerViewport } from "./scanner-viewport";
 import { ManualTicketEntry } from "./manual-ticket-entry";
 import { ScanConflictDialog, type ScanConflictDetails } from "./scan-conflict-dialog";
+import { feedbackKindForStatus, signalScanResult } from "@/lib/scanner/scan-feedback";
 import type { CheckInResponse } from "@/lib/services/checkin-service";
 
 interface LiveCheckinDialogProps {
@@ -99,6 +100,7 @@ export function LiveCheckinDialog({
 
         const data: CheckInResponse = await res.json();
         setLastCheckIn(data);
+        signalScanResult(feedbackKindForStatus(data.status));
 
         if (data.status === "duplicate" && data.attendee) {
           // Show Conflict Error Modal for duplicate scans
@@ -133,12 +135,15 @@ export function LiveCheckinDialog({
       } catch {
         // The check-in could not reach the server. Say so instead of pretending
         // someone was checked in — attendance was NOT recorded.
+        // "unavailable" rather than "invalid": a lost connection is not a wrong
+        // code, so it must not count toward the manual-entry wait.
         const failedResponse: CheckInResponse = {
-          status: "invalid",
+          status: "unavailable",
           message:
             "We could not reach the check-in service. Check the internet connection, then scan again.",
         };
         setLastCheckIn(failedResponse);
+        signalScanResult("refused");
         return failedResponse;
       } finally {
         isProcessingRef.current = false;

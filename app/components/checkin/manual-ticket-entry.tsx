@@ -3,6 +3,13 @@
 import * as React from "react";
 import { Key, CircleNotch, CheckCircle, WarningCircle } from "@phosphor-icons/react";
 import { normalizeTicketCode } from "@/lib/security/ticket-code";
+import {
+  countsAsWrongCode,
+  initialLockoutState,
+  recordManualAttempt,
+  secondsLeft,
+  type LockoutState,
+} from "@/lib/scanner/manual-entry-lockout";
 import { cn } from "@/lib/utils";
 import type { CheckInResponse } from "@/lib/services/checkin-service";
 
@@ -21,6 +28,23 @@ export function ManualTicketEntry({
   const [isLoading, setIsLoading] = React.useState(false);
   const [result, setResult] = React.useState<CheckInResponse | null>(null);
 
+  const [lockout, setLockout] = React.useState<LockoutState>(initialLockoutState);
+  const [now, setNow] = React.useState(() => Date.now());
+  const waitSeconds = secondsLeft(lockout, now);
+  const isWaiting = waitSeconds > 0;
+
+  React.useEffect(() => {
+    if (lockout.lockedUntil === null) return;
+    const timer = setInterval(() => {
+      const current = Date.now();
+      setNow(current);
+      if (current >= (lockout.lockedUntil ?? 0)) {
+        setLockout(initialLockoutState);
+      }
+    }, 500);
+    return () => clearInterval(timer);
+  }, [lockout.lockedUntil]);
+
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const raw = e.target.value;
     const formatted = normalizeTicketCode(raw);
@@ -31,7 +55,7 @@ export function ManualTicketEntry({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanCode = ticketCode.trim();
-    if (!cleanCode || isLoading) return;
+    if (!cleanCode || isLoading || isWaiting) return;
 
     setIsLoading(true);
     setResult(null);
@@ -39,6 +63,9 @@ export function ManualTicketEntry({
     try {
       const res = await onValidate(cleanCode);
       setResult(res);
+      const attemptTime = Date.now();
+      setNow(attemptTime);
+      setLockout((prev) => recordManualAttempt(prev, countsAsWrongCode(res.status), attemptTime));
     } catch {
       setResult({
         status: "invalid",
@@ -73,6 +100,7 @@ export function ManualTicketEntry({
               placeholder="SIC-XXXX-XXXX"
               autoComplete="off"
               autoFocus
+              disabled={isWaiting}
               className="w-full rounded-xl border border-slate-300 bg-slate-50/70 px-4 py-3.5 pr-11 font-mono text-base font-bold tracking-wider text-slate-900 shadow-inner transition-all placeholder:text-slate-400 placeholder:font-normal placeholder:tracking-normal focus:border-cyan focus:bg-white focus:ring-2 focus:ring-cyan/20 focus:outline-hidden"
             />
             <Key
@@ -85,7 +113,7 @@ export function ManualTicketEntry({
 
         <button
           type="submit"
-          disabled={isLoading || !ticketCode.trim()}
+          disabled={isLoading || isWaiting || !ticketCode.trim()}
           className="flex w-full items-center justify-center gap-2 rounded-xl bg-cyan py-3 font-sans text-sm font-bold text-white shadow-xs transition-all hover:bg-cyan-dark active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
         >
           {isLoading ? (
@@ -93,6 +121,15 @@ export function ManualTicketEntry({
           ) : null}
           Validate Ticket
         </button>
+
+        {isWaiting && (
+          <p
+            role="status"
+            className="rounded-[9px] border border-amber/30 bg-amber-soft p-3 font-sans text-xs leading-snug text-ink"
+          >
+            Too many codes did not match. Please wait {waitSeconds} {waitSeconds === 1 ? "second" : "seconds"} before trying again.
+          </p>
+        )}
 
         {/* Dynamic validation feedback if an error or notice occurs */}
         {result && result.status !== "duplicate" && (
