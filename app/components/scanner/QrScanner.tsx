@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Camera, CheckCircle, QrCode, WarningCircle, X } from "@phosphor-icons/react";
 
 import { startQrScan } from "@/lib/scanner/qr-scanner";
+import { feedbackKindForStatus, signalScanResult } from "@/lib/scanner/scan-feedback";
 import type { CheckInResponse } from "@/lib/services/checkin-service";
 
 type CheckInEvent = { id: string; name: string };
@@ -45,12 +46,15 @@ export function QrScanner({ events }: { events: CheckInEvent[] }) {
 
       if (!response.ok || "error" in data) {
         setError("error" in data ? data.error : "We could not check in that attendee. Please try again.");
+        signalScanResult("refused");
         return;
       }
 
       setResult(data);
+      signalScanResult(feedbackKindForStatus(data.status));
     } catch {
       setError("We could not check in that attendee. Check your connection and try again.");
+      signalScanResult("refused");
     }
   }
 
