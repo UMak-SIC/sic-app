@@ -2,6 +2,8 @@
 
 import * as React from "react";
 import {
+  CheckCircle,
+  EnvelopeSimple,
   FileArrowUp,
   MagnifyingGlass,
   UserPlus,
@@ -22,6 +24,12 @@ type DirectoryResponse = {
   attendees: DirectoryAttendee[];
   pagination: { page: number; totalPages: number };
   facets?: { courses?: string[]; programs?: string[]; sections?: string[] };
+};
+type EmailResult = {
+  added: number;
+  alreadyOnRoster: number;
+  notFoundEmails: string[];
+  matchedAttendeeIds: string[];
 };
 type Target = "attendees" | "organizers";
 
@@ -50,6 +58,8 @@ export function EventPeopleDialog({ eventId, eventName, open, onOpenChange, onSa
   const [sectionOptions, setSectionOptions] = React.useState<string[]>([]);
   const [loadingMore, setLoadingMore] = React.useState(false);
   const loadingMoreRef = React.useRef(false);
+  const [emailText, setEmailText] = React.useState("");
+  const [emailResult, setEmailResult] = React.useState<EmailResult | null>(null);
   const [csvImport, setCsvImport] = React.useState<{ content: string; preview: ImportPreview } | null>(null);
 
   const load = React.useEffectEvent(async () => {
@@ -166,6 +176,33 @@ export function EventPeopleDialog({ eventId, eventName, open, onOpenChange, onSa
     }
   }
 
+  async function addByEmail(text: string) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    setEmailResult(null);
+    try {
+      const response = await fetch(`/api/events/${eventId}/roster/emails`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      const body = await response.json().catch(() => null) as (EmailResult & { error?: string }) | null;
+      if (!response.ok || !body) {
+        throw new Error(body?.error ?? "Those email addresses could not be added. Try again.");
+      }
+      await load();
+      setSelectedAttendeeIds((ids) => [...new Set([...ids, ...body.matchedAttendeeIds])]);
+      setEmailResult(body);
+      setEmailText("");
+      await onSaved?.();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Those email addresses could not be added. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function save() {
     setBusy(true);
     setError("");
@@ -234,6 +271,50 @@ export function EventPeopleDialog({ eventId, eventName, open, onOpenChange, onSa
                 </div>
               </div>
               <p className="py-2 text-[11px] text-muted">CSV rows are matched against the directory first. New people are added to the directory before they are selected.</p>
+              {target === "attendees" && (
+                <div className="mb-2 rounded-[9px] border border-line p-3">
+                  <label htmlFor="paste-emails" className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                    <EnvelopeSimple size={16} aria-hidden="true" />Add by email address
+                  </label>
+                  <p className="mt-1 text-[11px] text-muted">Paste addresses or upload a CSV file. Only people already in the directory are added.</p>
+                  <textarea
+                    id="paste-emails"
+                    value={emailText}
+                    onChange={(event) => setEmailText(event.target.value)}
+                    rows={3}
+                    placeholder="name@umak.edu.ph, another@umak.edu.ph"
+                    className="mt-2 w-full resize-y rounded-[6px] border border-line bg-card px-3 py-2 text-xs text-ink placeholder:text-muted"
+                  />
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <Button type="button" size="sm" disabled={busy || emailText.trim() === ""} onClick={() => void addByEmail(emailText)} className="rounded-[6px] bg-cyan text-xs text-white hover:bg-cyan-hover">
+                      Add these people
+                    </Button>
+                    <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[6px] border border-line px-3 text-xs font-semibold text-ink hover:bg-canvas">
+                      <FileArrowUp size={16} weight="bold" aria-hidden="true" />Add from CSV file
+                      <input type="file" accept=".csv,text/csv" className="sr-only" disabled={busy} onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        event.currentTarget.value = "";
+                        if (file) void file.text().then(addByEmail).catch(() => setError("That file could not be read. Try again."));
+                      }} />
+                    </label>
+                  </div>
+                  {emailResult && (
+                    <div role="status" className="mt-3 rounded-[6px] bg-cyan-soft px-3 py-2 text-xs text-ink">
+                      <p className="flex items-center gap-1.5 font-semibold"><CheckCircle size={16} weight="bold" aria-hidden="true" />
+                        {emailResult.added} added, {emailResult.alreadyOnRoster} already on the list, {emailResult.notFoundEmails.length} not found
+                      </p>
+                      {emailResult.notFoundEmails.length > 0 && (
+                        <>
+                          <p className="mt-1">These addresses are not in the directory. To add them, enroll those people with a CSV import first.</p>
+                          <ul aria-label="Addresses not found" className="mt-1 list-disc pl-5 text-muted">
+                            {emailResult.notFoundEmails.map((email) => <li key={email}>{email}</li>)}
+                          </ul>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
               {notice && <p className="mb-2 rounded-[6px] bg-cyan-soft px-3 py-2 text-xs text-ink">{notice}</p>}
               {error && <p role="alert" className="mb-2 rounded-[6px] bg-red-soft px-3 py-2 text-xs text-red">{error}</p>}
                {csvImport && (

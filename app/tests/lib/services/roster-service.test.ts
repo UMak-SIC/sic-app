@@ -23,7 +23,7 @@ const { createMany, eventFindUnique, attendeeFindMany, transaction } = vi.hoiste
 });
 
 vi.mock("@/lib/prisma", () => ({
-  getPrismaClient: () => ({ $transaction: transaction }),
+  getPrismaClient: () => ({ $transaction: transaction, attendee: { findMany: attendeeFindMany } }),
 }));
 
 import { addAttendeesToEvent, MAX_ROSTER_BATCH, RosterError } from "@/lib/services/roster-service";
@@ -153,4 +153,51 @@ test("keeps the event lookup and the insert in one transaction", async () => {
 
   // Otherwise a roster could be built against an event that closed in between.
   expect(transaction).toHaveBeenCalledOnce();
+});
+
+import { addEmailsToEvent, extractEmails } from "@/lib/services/roster-service";
+
+
+test("extractEmails finds addresses in pasted text and CSV, ignoring case and repeats", () => {
+  const text = 'name,email\nAna,"Ana@Umak.edu.ph"\nBen; ben@umak.edu.ph, ANA@umak.edu.ph.\nnot an email';
+
+  expect(extractEmails(text)).toEqual(["ana@umak.edu.ph", "ben@umak.edu.ph"]);
+});
+
+test("addEmailsToEvent keeps matches and reports addresses not in the directory", async () => {
+  attendeeFindMany.mockReset();
+  // First call is the email lookup; second is the roster service's own check.
+  attendeeFindMany
+    .mockResolvedValueOnce([{ id: A, normalizedEmail: "ana@umak.edu.ph" }])
+    .mockResolvedValueOnce([{ id: A }]);
+  createMany.mockResolvedValue({ count: 1 });
+
+  const result = await addEmailsToEvent({
+    eventId: EVENT_ID,
+    emails: ["Ana@UMak.edu.ph", "ana@umak.edu.ph", "ghost@umak.edu.ph"],
+  });
+
+  expect(attendeeFindMany.mock.calls[0][0].where.normalizedEmail).toEqual({
+    in: ["ana@umak.edu.ph", "ghost@umak.edu.ph"],
+  });
+  expect(result).toMatchObject({
+    added: 1,
+    alreadyOnRoster: 0,
+    matchedCount: 1,
+    matchedAttendeeIds: [A],
+    notFoundEmails: ["ghost@umak.edu.ph"],
+  });
+});
+
+test("addEmailsToEvent writes nothing when no address is in the directory", async () => {
+  attendeeFindMany.mockResolvedValue([]);
+
+  const result = await addEmailsToEvent({ eventId: EVENT_ID, emails: ["ghost@umak.edu.ph"] });
+
+  expect(createMany).not.toHaveBeenCalled();
+  expect(result).toMatchObject({ added: 0, matchedCount: 0, notFoundEmails: ["ghost@umak.edu.ph"] });
+});
+
+test("addEmailsToEvent rejects an empty list", async () => {
+  await expect(addEmailsToEvent({ eventId: EVENT_ID, emails: [] })).rejects.toBeInstanceOf(RosterError);
 });
