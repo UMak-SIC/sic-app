@@ -165,7 +165,7 @@ export function EventSchedulePicker({
   return (
     <div className={cn("grid grid-cols-1 lg:grid-cols-12 gap-5 font-sans items-start w-full", className)}>
       {/* Left Sub-Column: Calendar */}
-      <div className="lg:col-span-7 flex flex-col p-3.5 rounded-2xl bg-white dark:bg-card border border-line shadow-2xs">
+      <div className="lg:col-span-6 min-w-0 flex flex-col p-3.5 rounded-2xl bg-white dark:bg-card border border-line shadow-2xs">
         {/* Month Selector Header */}
         <div className="flex items-center justify-between px-1 pb-2.5 mb-2 border-b border-line-subtle">
           <button
@@ -245,7 +245,7 @@ export function EventSchedulePicker({
       </div>
 
       {/* Right Sub-Column: Start Date, End Date, Clock Picker & Same Day Toggle */}
-      <div className="lg:col-span-5 flex flex-col gap-4 w-full text-left">
+      <div className="lg:col-span-6 min-w-0 flex flex-col gap-4 w-full text-left">
         {/* Start Date & Time Row */}
         <div className="space-y-1.5">
           <label className="text-xs font-semibold text-ink">
