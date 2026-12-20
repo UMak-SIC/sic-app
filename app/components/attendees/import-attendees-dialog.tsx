@@ -12,6 +12,8 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import {
   UserPlus,
+  DownloadSimple,
+  CheckCircle,
   Users,
   Trash,
   PencilSimple,
@@ -24,7 +26,12 @@ import { ImportReview } from "./import-review";
 import {
   approvedRowsFor,
   commitImport,
+  importSummaryFor,
   pendingCountFor,
+  rejectedRowsCsv,
+  rejectedRowsFor,
+  type ImportSummary,
+  type RejectedRow,
   previewImport,
   type ImportMode,
   type RowDecision,
@@ -64,7 +71,7 @@ export function ImportAttendeesDialog({
   onOpenChange,
   onImported,
 }: ImportAttendeesDialogProps) {
-  const [step, setStep] = React.useState<"input" | "review">("input");
+  const [step, setStep] = React.useState<"input" | "review" | "done">("input");
   const [pasteText, setPasteText] = React.useState<string>(SAMPLE_TEXT);
   const [activeFile, setActiveFile] = React.useState<File | null>(null);
   const [viewMode, setViewMode] = React.useState<"editor" | "preview">("editor");
@@ -86,6 +93,10 @@ export function ImportAttendeesDialog({
   const [decisions, setDecisions] = React.useState<Record<number, RowDecision>>({});
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [submitError, setSubmitError] = React.useState<string | null>(null);
+  const [finished, setFinished] = React.useState<{
+    summary: ImportSummary;
+    rejected: RejectedRow[];
+  } | null>(null);
 
   /**
    * Identifies the list a preview describes.
@@ -115,6 +126,7 @@ export function ImportAttendeesDialog({
         setBusyKey(null);
         setPreviewError(null);
         setSubmitError(null);
+        setFinished(null);
       }, 200);
     }
     onOpenChange(nextOpen);
@@ -275,8 +287,12 @@ export function ImportAttendeesDialog({
     setSubmitError(null);
 
     try {
-      await commitImport({ mode, content: pasteText, approvedRows });
-      handleDialogChange(false);
+      const result = await commitImport({ mode, content: pasteText, approvedRows });
+      setFinished({
+        summary: importSummaryFor(preview, result),
+        rejected: rejectedRowsFor(preview, result),
+      });
+      setStep("done");
       onImported();
     } catch (error) {
       setSubmitError(
@@ -340,16 +356,30 @@ export function ImportAttendeesDialog({
       <DialogContent className="w-[94vw] sm:w-full max-w-5xl max-h-[90vh] overflow-y-auto p-5 sm:p-7 md:p-8 bg-card rounded-2xl sm:rounded-3xl border border-line shadow-2xl font-sans">
         <div className="pb-4 border-b border-line-subtle">
           <DialogTitle className="text-2xl font-bold font-display text-ink tracking-tight">
-            {step === "review" ? "Review Import" : "Import Attendees"}
+            {step === "done"
+              ? "Import finished"
+              : step === "review"
+                ? "Review Import"
+                : "Import Attendees"}
           </DialogTitle>
           <DialogDescription className="text-xs text-muted font-sans mt-0.5">
-            {step === "review"
+            {step === "done"
+              ? "Here is what happened to the rows in your file."
+              : step === "review"
               ? "Review and approve changes before updating the student directory."
               : "Add students to the directory via CSV or pasted list."}
           </DialogDescription>
         </div>
 
-        {step === "review" && preview ? (
+        {step === "done" && finished ? (
+          <div className="pt-3">
+            <ImportSummaryPanel
+              summary={finished.summary}
+              rejected={finished.rejected}
+              onClose={() => handleDialogChange(false)}
+            />
+          </div>
+        ) : step === "review" && preview ? (
           <div className="pt-3">
             <ImportReview
               preview={preview}
@@ -683,4 +713,77 @@ function importFieldLabel(field: string): string {
   };
 
   return labels[field] ?? "Row";
+}
+
+function ImportSummaryPanel({
+  summary,
+  rejected,
+  onClose,
+}: {
+  summary: ImportSummary;
+  rejected: RejectedRow[];
+  onClose: () => void;
+}) {
+  const handleDownload = () => {
+    const blob = new Blob([rejectedRowsCsv(rejected)], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "rows-not-imported.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const figures = [
+    { label: "Rows read", value: summary.read },
+    { label: "Added", value: summary.added },
+    { label: "Updated", value: summary.updated },
+    { label: "Rejected", value: summary.rejected },
+  ];
+
+  return (
+    <div className="flex flex-col gap-4 font-sans text-ink">
+      <div className="flex items-center gap-2 text-sm font-semibold">
+        <CheckCircle size={24} weight="bold" className="text-cyan" aria-hidden="true" />
+        <span>Your attendee list has been updated.</span>
+      </div>
+
+      <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        {figures.map((figure) => (
+          <div key={figure.label} className="rounded-[12px] border border-line bg-card p-3">
+            <dt className="text-[11px] font-semibold text-muted">{figure.label}</dt>
+            <dd className="font-display text-2xl font-bold text-ink">{figure.value}</dd>
+          </div>
+        ))}
+      </dl>
+
+      {rejected.length > 0 ? (
+        <div className="rounded-[12px] border border-line bg-canvas/50 p-3 space-y-2">
+          <p className="text-xs text-muted leading-snug">
+            {rejected.length === 1 ? "1 row was" : `${rejected.length} rows were`} not imported. Download
+            them with the reason for each, fix them, and upload again.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleDownload}
+            className="h-9 rounded-[9px] border-line text-xs font-semibold text-ink gap-2 cursor-pointer"
+          >
+            <DownloadSimple size={16} weight="bold" />
+            <span>Download rows not imported</span>
+          </Button>
+        </div>
+      ) : null}
+
+      <div className="flex justify-end pt-3 border-t border-line-subtle">
+        <Button
+          type="button"
+          onClick={onClose}
+          className="h-10 rounded-[9px] bg-cyan hover:bg-cyan-hover text-white text-xs font-semibold px-5 cursor-pointer"
+        >
+          Done
+        </Button>
+      </div>
+    </div>
+  );
 }

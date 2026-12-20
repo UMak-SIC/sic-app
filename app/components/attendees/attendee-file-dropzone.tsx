@@ -83,7 +83,14 @@ export function AttendeeFileDropzone({
   const [isDragging, setIsDragging] = React.useState(false);
   const inputRef = React.useRef<HTMLInputElement>(null);
 
+  const [fileError, setFileError] = React.useState<string | null>(null);
+
   const readFile = (f: File) => {
+    if (!f.name.toLowerCase().endsWith(".csv")) {
+      setFileError("Only CSV files can be imported. Save your spreadsheet as CSV and try again.");
+      return;
+    }
+    setFileError(null);
     const reader = new FileReader();
     reader.onload = (e) => {
       const content = e.target?.result as string;
@@ -130,7 +137,7 @@ export function AttendeeFileDropzone({
         <input
           ref={inputRef}
           type="file"
-          accept=".csv,.txt,.tsv"
+          accept=".csv,text/csv"
           className="hidden"
           onChange={handleChange}
         />
@@ -221,8 +228,13 @@ export function AttendeeFileDropzone({
 
             {/* Bottom Support Text */}
             <p className="font-sans text-[11px] text-muted font-normal pb-0.5">
-              Only CSV, TXT and TSV files are supported
+              Only CSV files are supported
             </p>
+            {fileError ? (
+              <p role="alert" className="font-sans text-[11px] font-semibold text-red">
+                {fileError}
+              </p>
+            ) : null}
           </>
         )}
       </div>

@@ -3,6 +3,18 @@ import { describe, expect, test } from "vitest";
 import { parseCsv, parsePastedRecipients } from "@/lib/services/ingestion/parser";
 
 describe("parseCsv", () => {
+  test("rejects a row missing its student ID or name, naming the row", () => {
+    const result = parseCsv(
+      ["Name,Email,Student ID", "Ana,ana@example.com,", ",ben@example.com,2023-2", "Cy,cy@example.com,2023-3"].join("\n"),
+    );
+
+    expect(result.errors).toEqual([
+      { row: 2, field: "studentId", message: "Student ID is required." },
+      { row: 3, field: "name", message: "Name is required." },
+    ]);
+    expect(result.records.map((record) => record.row)).toEqual([4]);
+  });
+
   test("maps a header row to name, email, and student ID columns", () => {
     const result = parseCsv(
       [
@@ -55,7 +67,7 @@ describe("parseCsv", () => {
 
   test("falls back to positional columns when there is no header", () => {
     const result = parseCsv(
-      ["Pedro Bautista,pedro@example.com,2023-3", "Lucia,lucia@example.com"].join("\n"),
+      ["Pedro Bautista,pedro@example.com,2023-3", "Lucia,lucia@example.com,2023-4"].join("\n"),
     );
 
     expect(result.errors).toEqual([]);
@@ -67,12 +79,12 @@ describe("parseCsv", () => {
     expect(result.records[1]).toMatchObject({
       name: "Lucia",
       normalizedEmail: "lucia@example.com",
-      studentId: null,
+      studentId: "2023-4",
     });
   });
 
   test("preserves the attendee's original casing in displayEmail", () => {
-    const result = parseCsv("Name,Email\nJuan,Juan.Cruz@Example.COM");
+    const result = parseCsv("Name,Email,Student ID\nJuan,Juan.Cruz@Example.COM,2023-1");
 
     expect(result.records[0]).toMatchObject({
       normalizedEmail: "juan.cruz@example.com",
@@ -102,7 +114,7 @@ describe("parseCsv", () => {
   });
 
   test("tolerates CRLF line endings and a trailing newline", () => {
-    const result = parseCsv("Name,Email\r\nAna,ana@example.com\r\n");
+    const result = parseCsv("Name,Email,Student ID\r\nAna,ana@example.com,2023-1\r\n");
 
     expect(result.errors).toEqual([]);
     expect(result.records).toHaveLength(1);
@@ -397,8 +409,8 @@ describe("parsePastedRecipients", () => {
 });
 
 test("both parsers produce the same record fields for the same entry", () => {
-  const fromCsv = parseCsv("Name,Email\nAna Reyes,ana@example.com");
-  const fromPaste = parsePastedRecipients("Ana Reyes,ana@example.com");
+  const fromCsv = parseCsv("Name,Email,Student ID\nAna Reyes,ana@example.com,2023-1");
+  const fromPaste = parsePastedRecipients("Ana Reyes,ana@example.com,2023-1");
 
   // The CSV has a header, so its line number is one higher by construction.
   expect(fromCsv.records[0]).toEqual({ ...fromPaste.records[0], row: 2 });

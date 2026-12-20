@@ -11,6 +11,8 @@
  * values.
  */
 
+import { toCsv } from "@/lib/csv";
+
 export type ImportMode = "csv" | "paste";
 
 /**
@@ -57,6 +59,91 @@ export function pendingCountFor(
   decisions: Record<number, RowDecision>
 ): number {
   return approvedRowsFor(preview, decisions).length;
+}
+
+export type RejectedRow = {
+  row: number;
+  name: string;
+  studentId: string;
+  email: string;
+  reason: string;
+};
+
+const FIELD_NAMES: Record<string, string> = {
+  email: "Email address",
+  studentId: "Student ID",
+  name: "Name",
+  course: "Course",
+  program: "Program",
+  section: "Section",
+  format: "File format",
+};
+
+/**
+ * Every row this import will not add or update, with the plain reason, in row order.
+ *
+ * Gathered from the preview (unreadable, conflicting and held-back rows) and, once
+ * the import has run, from the rows the server turned away at the last moment.
+ */
+export function rejectedRowsFor(
+  preview: ImportPreview,
+  result?: Pick<ImportCommitResult, "unapplied"> | null
+): RejectedRow[] {
+  const fromRecord = (record: ImportedRecord, reason: string): RejectedRow => ({
+    row: record.row,
+    name: record.name ?? "",
+    studentId: record.studentId ?? "",
+    email: record.displayEmail,
+    reason,
+  });
+
+  const rows: RejectedRow[] = [
+    ...preview.errors.map((error) => ({
+      row: error.row,
+      name: "",
+      studentId: "",
+      email: "",
+      reason: `${FIELD_NAMES[error.field] ?? "Row"}: ${error.message}`,
+    })),
+    ...preview.preview.conflicts.map((conflict) => fromRecord(conflict.record, conflict.message)),
+    ...preview.withheld.map((entry) => ({
+      row: entry.row,
+      name: "",
+      studentId: "",
+      email: "",
+      reason: entry.message,
+    })),
+    ...(result?.unapplied ?? []).map((entry) => fromRecord(entry.record, entry.message)),
+  ];
+
+  return rows.sort((a, b) => a.row - b.row);
+}
+
+/** The rejected rows as a spreadsheet file the person can fix and upload again. */
+export function rejectedRowsCsv(rows: RejectedRow[]): string {
+  return toCsv(
+    ["Row number", "Name", "Student ID", "Email", "Reason"],
+    rows.map((row) => [row.row, row.name, row.studentId, row.email, row.reason])
+  );
+}
+
+export type ImportSummary = {
+  read: number;
+  added: number;
+  updated: number;
+  rejected: number;
+};
+
+export function importSummaryFor(
+  preview: ImportPreview,
+  result: ImportCommitResult
+): ImportSummary {
+  return {
+    read: preview.summary.parsed + preview.summary.malformed,
+    added: result.created,
+    updated: result.updated,
+    rejected: rejectedRowsFor(preview, result).length,
+  };
 }
 
 export type ImportField = "name" | "displayEmail" | "studentId" | "course" | "program" | "section";
