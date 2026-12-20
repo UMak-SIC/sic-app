@@ -5,6 +5,9 @@ import {
   commitImport,
   defaultDecision,
   pendingCountFor,
+  rejectedRowsCsv,
+  rejectedRowsFor,
+  importSummaryFor,
   previewImport,
   type ImportPreview,
   type ImportedRecord,
@@ -244,4 +247,50 @@ test("does not turn an aborted preview into an error", async () => {
     previewImport({ mode: "paste", content: "x", signal: controller.signal })
   ).rejects.toThrow();
   expect(controller.signal.aborted).toBe(true);
+});
+
+test("rejected rows collect unreadable, conflicting and turned-away rows in row order", () => {
+  const p = preview({
+    errors: [{ row: 5, field: "studentId", message: "Student ID is required." }],
+  });
+  p.preview.conflicts = [
+    {
+      record: record(3),
+      reason: "duplicate_in_import",
+      message: "Repeated in this file.",
+      existing: null,
+      candidates: [],
+    },
+  ];
+  const rows = rejectedRowsFor(p, {
+    unapplied: [{ record: record(9), reason: "x", message: "Changed meanwhile." }],
+  });
+
+  expect(rows.map((r) => r.row)).toEqual([3, 5, 9]);
+  expect(rows[1].reason).toBe("Student ID: Student ID is required.");
+});
+
+test("rejected rows file has a header, row numbers and neutralized formulas", () => {
+  const csv = rejectedRowsCsv([
+    { row: 4, name: "=cmd", studentId: "1", email: "a@b.ph", reason: "Name is required." },
+  ]);
+
+  expect(csv.startsWith("\uFEFF\"Row number\"")).toBe(true);
+  expect(csv).toContain('"\'=cmd"');
+  expect(csv).toContain('"4"');
+});
+
+test("import summary reports rows read, added, updated and rejected", () => {
+  const p = preview({ errors: [{ row: 7, field: "name", message: "Name is required." }] });
+  p.summary.malformed = 1;
+  const summary = importSummaryFor(p, {
+    created: 1,
+    updated: 1,
+    attendeeIds: [],
+    skipped: 0,
+    unapplied: [],
+    withheld: [],
+  });
+
+  expect(summary).toEqual({ read: p.summary.parsed + 1, added: 1, updated: 1, rejected: 1 });
 });

@@ -464,6 +464,23 @@ export function parseCsv(input: string): ParseResult {
       continue;
     }
 
+    // A new student needs both, so a spreadsheet row without either is turned
+    // away with its row number. Pasted lists are exempt: they only look up
+    // students who are already on file.
+    const missing = [
+      readCell(row.cells, columns.studentId) === null
+        ? ({ field: "studentId", message: "Student ID is required." } as const)
+        : null,
+      readCell(row.cells, columns.name) === null
+        ? ({ field: "name", message: "Name is required." } as const)
+        : null,
+    ].find((entry) => entry !== null);
+
+    if (missing) {
+      errors.push({ row: row.line, ...missing });
+      continue;
+    }
+
     recordsOrError(
       buildRecord(
         row.line,
