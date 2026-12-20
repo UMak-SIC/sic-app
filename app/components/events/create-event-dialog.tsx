@@ -162,6 +162,10 @@ export function CreateEventDialog({
       setError("Please enter an event name before proceeding.");
       return;
     }
+    if (!description.trim()) {
+      setError("Please describe the event before proceeding.");
+      return;
+    }
     setError("");
     setStep(2);
   };
@@ -170,6 +174,12 @@ export function CreateEventDialog({
   const handleSave = async (publish: boolean) => {
     if (!eventName.trim()) {
       setError("Event name is required.");
+      setStep(1);
+      return;
+    }
+    if (!description.trim()) {
+      setError("Please describe the event before saving.");
+      setStep(1);
       return;
     }
 
@@ -201,7 +211,7 @@ export function CreateEventDialog({
 
       const payload = {
         name: eventName.trim(),
-        details: description.trim() || "No details provided.",
+        details: description.trim(),
         venue: venue.trim() || null,
         startsAt: startsAtIso,
         endsAt: endsAtIso,
@@ -266,7 +276,7 @@ export function CreateEventDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={handleOpenChange}>
-        <DialogContent className="w-[95vw] sm:w-full max-w-5xl max-h-[92vh] overflow-y-auto p-5 sm:p-7 md:p-8 bg-card rounded-2xl sm:rounded-3xl border border-line shadow-2xl font-sans">
+        <DialogContent className="w-[95vw] sm:w-full max-w-6xl max-h-[92vh] overflow-y-auto p-5 sm:p-7 md:p-8 bg-card rounded-2xl sm:rounded-3xl border border-line shadow-2xl font-sans">
           {/* Step Indicator & Visual Progress Bar matching Mockups */}
           <div className="flex flex-col gap-2 mb-6">
             <div className="flex items-center justify-between text-xs font-semibold text-muted">
@@ -290,7 +300,7 @@ export function CreateEventDialog({
           {/* 2-Column Split Content */}
           <div className="grid grid-cols-1 md:grid-cols-12 gap-6 md:gap-8 items-start">
             {/* Left Column: File Dropzone (Persists across steps) */}
-            <div className="md:col-span-6 h-full min-h-[340px]">
+            <div className="md:col-span-5 h-full min-h-[340px]">
               <EventFileDropzone
                 file={bannerFile}
                 assetUrl={bannerAssetUrl}
@@ -310,7 +320,7 @@ export function CreateEventDialog({
             </div>
 
             {/* Right Column: Dynamic Step Form */}
-            <div className="md:col-span-6 flex flex-col justify-between min-h-[360px]">
+            <div className="md:col-span-7 min-w-0 flex flex-col justify-between min-h-[360px]">
               {step === 1 ? (
                 /* Part 1: Describe the Event */
                 <div className="flex flex-col gap-4 flex-1 animate-in fade-in-50 duration-200">
@@ -348,7 +358,7 @@ export function CreateEventDialog({
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
                       <Label htmlFor="event-description" className="text-xs font-semibold text-ink">
-                        Description
+                        Description<span className="text-[#2da482] ml-0.5">*</span>
                       </Label>
                       <span
                         className={cn(
