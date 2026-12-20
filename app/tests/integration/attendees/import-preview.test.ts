@@ -1,9 +1,27 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { buildImportPreview } from "@/lib/services/ingestion/import-request";
 import { getTestDatabase, hasTestDatabase } from "@/tests/setup";
 
 const describeWithDatabase = hasTestDatabase() ? describe : describe.skip;
+
+const originalDatabaseUrl = process.env.DATABASE_URL;
+
+// The services read DATABASE_URL. Point it at the isolated test database for
+// these tests, the same way the other integration tests do.
+beforeEach(() => {
+  if (process.env.TEST_DATABASE_URL) {
+    process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+  }
+});
+
+afterEach(() => {
+  if (originalDatabaseUrl === undefined) {
+    delete process.env.DATABASE_URL;
+  } else {
+    process.env.DATABASE_URL = originalDatabaseUrl;
+  }
+});
 
 const CSV = [
   "name,email,student_id,course",
