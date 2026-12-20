@@ -3,6 +3,7 @@ import "server-only";
 import { EventStatus, RosterEntryStatus } from "@prisma/client";
 
 import { getPrismaClient } from "@/lib/prisma";
+import { normalizeEmail } from "@/lib/validation/attendee-validation";
 
 /**
  * Adding people to an event's roster.
@@ -116,4 +117,73 @@ export async function addAttendeesToEvent({
 /** True when the value is a UUID, for route-level validation. */
 export function isUuid(value: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
+
+/** Bounds one paste or file. Matches the roster batch limit. */
+export const MAX_EMAIL_BATCH = MAX_ROSTER_BATCH;
+
+const EMAIL_PATTERN = /[^\s,;:<>"'()[\]]+@[^\s,;:<>"'()[\]]+\.[^\s,;:<>"'()[\]]+/g;
+
+/**
+ * Pulls email addresses out of pasted text or a CSV file's contents, in any
+ * column, separated by commas, semicolons, spaces or new lines. Letter case is
+ * ignored, so each address appears once in the result.
+ */
+export function extractEmails(text: string): string[] {
+  const found = (text.match(EMAIL_PATTERN) ?? []).map((value) => normalizeEmail(value.replace(/[.]+$/, "")));
+
+  return [...new Set(found)];
+}
+
+export type AddEmailsResult = AddToRosterResult & {
+  /** Addresses that matched somebody in the directory. */
+  matchedCount: number;
+  /** Everyone the addresses matched, so a screen can keep them selected. */
+  matchedAttendeeIds: string[];
+  /** Addresses that are not in the directory. Their owners must be enrolled by CSV import first. */
+  notFoundEmails: string[];
+};
+
+/**
+ * Adds people to an event's roster from email addresses.
+ *
+ * Addresses are looked up only among existing attendees. Nobody is created here:
+ * an address that is not in the directory is reported back, and the addresses
+ * that did match are still added.
+ */
+export async function addEmailsToEvent({
+  eventId,
+  emails,
+}: {
+  eventId: string;
+  emails: string[];
+}): Promise<AddEmailsResult> {
+  const unique = [...new Set(emails.map(normalizeEmail).filter(Boolean))];
+
+  if (unique.length === 0) {
+    throw new RosterError("We could not find any email addresses to add.");
+  }
+
+  if (unique.length > MAX_EMAIL_BATCH) {
+    throw new RosterError(`Add at most ${MAX_EMAIL_BATCH} email addresses at a time.`);
+  }
+
+  const matches = await getPrismaClient().attendee.findMany({
+    where: { normalizedEmail: { in: unique }, deletedAt: null },
+    select: { id: true, normalizedEmail: true },
+  });
+
+  const matchedEmails = new Set(matches.map((row) => row.normalizedEmail));
+  const notFoundEmails = unique.filter((email) => !matchedEmails.has(email));
+  const matchedAttendeeIds = [...new Set(matches.map((row) => row.id))];
+
+  const base = { matchedCount: matchedAttendeeIds.length, matchedAttendeeIds, notFoundEmails };
+
+  if (matchedAttendeeIds.length === 0) {
+    return { ...base, added: 0, alreadyOnRoster: 0, unknownCount: 0, unknownStudentIds: [] };
+  }
+
+  const result = await addAttendeesToEvent({ eventId, attendeeIds: matchedAttendeeIds });
+
+  return { ...result, ...base };
 }
